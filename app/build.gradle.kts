@@ -1,9 +1,29 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.google.devtools.ksp)
 }
+
+val releaseSigningProperties = Properties().apply {
+  val propertiesFile = rootProject.file("keystore.properties")
+  if (propertiesFile.isFile) {
+    propertiesFile.inputStream().use { load(it) }
+  }
+}
+
+fun releaseSigningValue(key: String, environmentVariable: String): String? =
+  releaseSigningProperties.getProperty(key)?.takeIf { it.isNotBlank() }
+    ?: providers.environmentVariable(environmentVariable).orNull?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = releaseSigningValue("storeFile", "LIUBAI_KEYSTORE_PATH")
+  ?.let { rootProject.file(it) }
+  ?.takeIf { it.isFile }
+val releaseStorePassword = releaseSigningValue("storePassword", "LIUBAI_KEYSTORE_PASSWORD")
+val releaseKeyAlias = releaseSigningValue("keyAlias", "LIUBAI_KEY_ALIAS")
+val releaseKeyPassword = releaseSigningValue("keyPassword", "LIUBAI_KEY_PASSWORD")
 
 android {
   namespace = "com.fuyutsuki.todolist"
@@ -17,8 +37,25 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  val releaseSigningConfig = if (
+    releaseStoreFile != null && releaseStorePassword != null &&
+    releaseKeyAlias != null && releaseKeyPassword != null
+  ) {
+    signingConfigs.create("release") {
+      storeFile = releaseStoreFile
+      storePassword = releaseStorePassword
+      keyAlias = releaseKeyAlias
+      keyPassword = releaseKeyPassword
+    }
+  } else {
+    null
+  }
+
   buildTypes {
     release {
+      if (releaseSigningConfig != null) {
+        signingConfig = signingConfigs.getByName("release")
+      }
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

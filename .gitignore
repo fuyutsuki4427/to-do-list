@@ -16,6 +16,8 @@ local.properties
 
 # Anti-leakage guardrails: never commit server configs, secrets, keys, or runtime DBs
 secrets.properties
+keystore.properties
+signing.properties
 *.pem
 *.key
 *.p12
