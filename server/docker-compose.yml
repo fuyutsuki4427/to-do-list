@@ -1,0 +1,14 @@
+services:
+  liubai:
+    build: .
+    platform: linux/amd64
+    env_file:
+      - .env
+    environment:
+      LISTEN_ADDR: ":8080"
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    mem_limit: 128m

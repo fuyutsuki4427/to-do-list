@@ -53,10 +53,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fuyutsuki.todolist.domain.model.TodoItem
+import com.fuyutsuki.todolist.domain.sync.SyncState
+import com.fuyutsuki.todolist.domain.sync.SyncStatus
 import com.fuyutsuki.todolist.ui.icons.ChevronIcon
 import com.fuyutsuki.todolist.ui.icons.CloseIcon
 import com.fuyutsuki.todolist.ui.icons.ExportIcon
 import com.fuyutsuki.todolist.ui.icons.SearchIcon
+import com.fuyutsuki.todolist.ui.icons.SyncIcon
 import com.fuyutsuki.todolist.ui.theme.LiubaiThemeTokens
 import com.fuyutsuki.todolist.ui.today.chineseWeekday
 import java.time.LocalDate
@@ -65,6 +68,7 @@ import java.time.YearMonth
 @Composable
 fun ArchiveScreen(
   uiState: ArchiveUiState,
+  syncStatus: SyncStatus,
   onBack: () -> Unit,
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
@@ -73,6 +77,7 @@ fun ArchiveScreen(
   onSearchQueryChange: (String) -> Unit,
   onClearSearch: () -> Unit,
   onInspectDateFromSearch: (LocalDate) -> Unit,
+  onOpenSync: () -> Unit,
   onOpenExport: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -86,7 +91,9 @@ fun ArchiveScreen(
       .navigationBarsPadding(),
   ) {
     ArchiveTopBar(
+      syncStatus = syncStatus,
       onBack = onBack,
+      onOpenSync = onOpenSync,
       onOpenExport = onOpenExport,
     )
 
@@ -135,10 +142,20 @@ fun ArchiveScreen(
 
 @Composable
 private fun ArchiveTopBar(
+  syncStatus: SyncStatus,
   onBack: () -> Unit,
+  onOpenSync: () -> Unit,
   onOpenExport: () -> Unit,
 ) {
   val colors = LiubaiThemeTokens.colors
+  val isSignedIn = syncStatus.session != null
+  val syncLabel = when {
+    !isSignedIn -> "同步"
+    syncStatus.state is SyncState.Syncing -> "同步中"
+    syncStatus.state is SyncState.Error -> "异常"
+    else -> syncStatus.session.username
+  }
+
   Row(
     modifier = Modifier
       .fillMaxWidth()
@@ -172,25 +189,65 @@ private fun ArchiveTopBar(
     }
 
     Row(
-      modifier = Modifier
-        .clip(RoundedCornerShape(18.dp))
-        .border(0.75.dp, colors.hairline, RoundedCornerShape(18.dp))
-        .background(colors.surface)
-        .clickable(
-          interactionSource = remember { MutableInteractionSource() },
-          indication = ripple(color = colors.inkPrimary.copy(alpha = 0.08f)),
-          onClick = onOpenExport,
-        )
-        .padding(horizontal = 14.dp, vertical = 8.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      ExportIcon(color = colors.inkPrimary, size = 15.dp)
-      Text(
-        text = "导出",
-        style = MaterialTheme.typography.labelMedium,
-        color = colors.inkPrimary,
-      )
+      Row(
+        modifier = Modifier
+          .clip(RoundedCornerShape(18.dp))
+          .border(0.75.dp, colors.hairline, RoundedCornerShape(18.dp))
+          .background(colors.surface)
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = ripple(color = colors.inkPrimary.copy(alpha = 0.08f)),
+            onClick = onOpenSync,
+          )
+          .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        SyncIcon(
+          color = if (isSignedIn) colors.inkPrimary else colors.inkSecondary,
+          size = 14.dp,
+        )
+        Text(
+          text = syncLabel,
+          style = MaterialTheme.typography.labelMedium,
+          color = if (isSignedIn) colors.inkPrimary else colors.inkSecondary,
+        )
+        if (isSignedIn) {
+          Box(
+            modifier = Modifier
+              .size(5.dp)
+              .clip(CircleShape)
+              .background(
+                if (syncStatus.state is SyncState.Error) colors.inkTertiary else colors.inkPrimary,
+              ),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier
+          .clip(RoundedCornerShape(18.dp))
+          .border(0.75.dp, colors.hairline, RoundedCornerShape(18.dp))
+          .background(colors.surface)
+          .clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = ripple(color = colors.inkPrimary.copy(alpha = 0.08f)),
+            onClick = onOpenExport,
+          )
+          .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        ExportIcon(color = colors.inkPrimary, size = 15.dp)
+        Text(
+          text = "导出",
+          style = MaterialTheme.typography.labelMedium,
+          color = colors.inkPrimary,
+        )
+      }
     }
   }
 }

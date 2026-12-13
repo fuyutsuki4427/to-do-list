@@ -35,6 +35,8 @@ import com.fuyutsuki.todolist.ui.archive.ArchiveScreen
 import com.fuyutsuki.todolist.ui.archive.ArchiveViewModel
 import com.fuyutsuki.todolist.ui.export.ExportSheet
 import com.fuyutsuki.todolist.ui.export.ExportViewModel
+import com.fuyutsuki.todolist.ui.sync.AccountSyncSheet
+import com.fuyutsuki.todolist.ui.sync.AccountSyncViewModel
 import com.fuyutsuki.todolist.ui.theme.LiubaiTheme
 import com.fuyutsuki.todolist.ui.theme.LiubaiThemeTokens
 import com.fuyutsuki.todolist.ui.today.TodayScreen
@@ -76,21 +78,27 @@ private fun LiubaiApp(container: AppContainer) {
   val exportViewModel: ExportViewModel = viewModel(
     factory = ExportViewModel.factory(container.repository, container.exporter, container.dateProvider),
   )
+  val accountSyncViewModel: AccountSyncViewModel = viewModel(
+    factory = AccountSyncViewModel.factory(container.syncManager),
+  )
 
   val todayState by todayViewModel.uiState.collectAsStateWithLifecycle()
   val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
   val exportState by exportViewModel.uiState.collectAsStateWithLifecycle()
+  val syncUiState by accountSyncViewModel.uiState.collectAsStateWithLifecycle()
 
   var currentRoute by rememberSaveable { mutableStateOf(LiubaiRoute.TODAY) }
   var showExportSheet by rememberSaveable { mutableStateOf(false) }
+  var showSyncSheet by rememberSaveable { mutableStateOf(false) }
 
-  // Refresh today's date whenever returning to foreground so cross-day rollover is instantaneous
+  // Refresh today's date & trigger silent sync whenever returning to foreground
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         todayViewModel.refreshDate()
         archiveViewModel.refreshToday()
+        container.syncManager.scheduleDebouncedSync(delayMs = 300L)
       }
     }
     lifecycleOwner.lifecycle.addObserver(observer)
@@ -143,6 +151,7 @@ private fun LiubaiApp(container: AppContainer) {
 
         LiubaiRoute.ARCHIVE -> ArchiveScreen(
           uiState = archiveState,
+          syncStatus = syncUiState.syncStatus,
           onBack = { currentRoute = LiubaiRoute.TODAY },
           onPreviousMonth = archiveViewModel::previousMonth,
           onNextMonth = archiveViewModel::nextMonth,
@@ -151,6 +160,7 @@ private fun LiubaiApp(container: AppContainer) {
           onSearchQueryChange = archiveViewModel::updateSearchQuery,
           onClearSearch = archiveViewModel::clearSearch,
           onInspectDateFromSearch = archiveViewModel::inspectDateFromSearch,
+          onOpenSync = { showSyncSheet = true },
           onOpenExport = {
             exportViewModel.refreshReport()
             showExportSheet = true
@@ -169,6 +179,22 @@ private fun LiubaiApp(container: AppContainer) {
       onTogglePending = exportViewModel::toggleIncludePending,
       onToggleAiPrompt = exportViewModel::toggleIncludeAiPrompt,
       onDismiss = { showExportSheet = false },
+    )
+  }
+
+  if (showSyncSheet) {
+    AccountSyncSheet(
+      uiState = syncUiState,
+      onServerUrlChange = accountSyncViewModel::updateServerUrl,
+      onCheckServer = accountSyncViewModel::checkServer,
+      onModeChange = accountSyncViewModel::setRegisterMode,
+      onUsernameChange = accountSyncViewModel::updateUsername,
+      onPasswordChange = accountSyncViewModel::updatePassword,
+      onInviteCodeChange = accountSyncViewModel::updateInviteCode,
+      onSubmitAuth = accountSyncViewModel::submitAuth,
+      onSyncNow = accountSyncViewModel::syncNow,
+      onLogout = accountSyncViewModel::logout,
+      onDismiss = { showSyncSheet = false },
     )
   }
 }

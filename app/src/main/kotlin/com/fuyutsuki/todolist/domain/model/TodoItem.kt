@@ -13,6 +13,8 @@ data class TodoItem(
   val completedAt: Long? = null,
   val createdAt: Long,
   val updatedAt: Long,
+  val syncId: String = "",
+  val deletedAt: Long? = null,
 ) {
   val isCompleted: Boolean get() = completedDate != null
 

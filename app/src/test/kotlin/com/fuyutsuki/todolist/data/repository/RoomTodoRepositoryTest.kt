@@ -198,17 +198,89 @@ class RoomTodoRepositoryTest {
 
     clock.now++
     assertEquals(pinned, repository.restoreTodo(snapshot))
-    assertEquals(snapshot, repository.getActivePendingTodos().first())
+    assertEquals(snapshot.copy(updatedAt = clock.now), repository.getActivePendingTodos().first())
     assertEquals(pinned, repository.restoreTodo(snapshot.copy(content = "Restored over existing row")))
     assertEquals(
-      snapshot.copy(content = "Restored over existing row"),
+      snapshot.copy(content = "Restored over existing row", updatedAt = clock.now),
       repository.getActivePendingTodos().first(),
     )
 
     val completed = repository.observeCompletedByDate(today).first().single()
     assertTrue(repository.deleteTodo(finished))
     assertEquals(finished, repository.restoreTodo(completed))
-    assertEquals(completed, repository.observeCompletedByDate(today).first().single())
+    assertEquals(completed.copy(updatedAt = clock.now), repository.observeCompletedByDate(today).first().single())
+  }
+
+  @Test
+  fun softDeletedRowsRemainDirtyAndAreExcludedFromEveryNormalRead() = runBlocking {
+    val pending = repository.addTodo("Delete pending", today)
+    val completed = repository.addTodo("Delete completed", today)
+    assertTrue(repository.toggleComplete(completed, today))
+    val priorRow = checkNotNull(dao.getById(completed))
+    dao.markSyncedIfUnchanged(priorRow.syncId, priorRow.updatedAt)
+
+    clock.now++
+    assertTrue(repository.deleteTodo(pending))
+    assertTrue(repository.deleteTodo(completed))
+    val tombstone = checkNotNull(dao.getById(completed))
+    assertEquals(priorRow.copy(deletedAt = clock.now, updatedAt = clock.now, dirty = true), tombstone)
+    assertEquals(listOf(pending, completed), dao.getDirtyTodos().map { it.id })
+    assertEquals(2, dao.observePendingSyncCount().first())
+
+    assertFalse(repository.updateContent(completed, "Changed"))
+    assertFalse(repository.toggleComplete(completed, today))
+    assertFalse(repository.togglePin(pending))
+    assertFalse(repository.deleteTodo(completed))
+    assertEquals(tombstone, dao.getById(completed))
+    assertTrue(repository.observeTodayTodos(today).first().isEmpty())
+    assertTrue(repository.observeCompletedByDate(today).first().isEmpty())
+    assertTrue(repository.observeMonthCompletedCounts(YearMonth.from(today)).first().isEmpty())
+    assertTrue(repository.observeSearchTodos("Delete").first().isEmpty())
+    assertTrue(repository.getCompletedInRange(today, today).isEmpty())
+    assertTrue(repository.getActivePendingTodos().isEmpty())
+  }
+
+  @Test
+  fun localMutationsNotifyOnlyAfterSuccessfulWritesAndRestoreKeepsSyncIdentity() = runBlocking {
+    var mutations = 0
+    var generatedIds = 0
+    val notifyingRepository = RoomTodoRepository(
+      dao,
+      clock,
+      onLocalMutation = { mutations++ },
+      syncIdGenerator = { "local-${++generatedIds}" },
+    )
+
+    assertEquals(-1L, notifyingRepository.addTodo(" ", today))
+    val id = notifyingRepository.addTodo("Original", today)
+    assertEquals(1, mutations)
+    assertEquals("local-1", dao.getById(id)?.syncId)
+    assertFalse(notifyingRepository.updateContent(id, " "))
+    assertFalse(notifyingRepository.updateContent(id + 1, "Missing"))
+
+    assertTrue(notifyingRepository.updateContent(id, "Edited"))
+    assertEquals(2, mutations)
+    assertTrue(notifyingRepository.togglePin(id))
+    assertEquals(3, mutations)
+    assertTrue(notifyingRepository.toggleComplete(id, today))
+    assertEquals(4, mutations)
+    assertFalse(notifyingRepository.togglePin(id))
+    assertTrue(notifyingRepository.deleteTodo(id))
+    assertFalse(notifyingRepository.deleteTodo(id))
+    assertEquals(5, mutations)
+
+    val tombstone = checkNotNull(dao.getById(id)).toDomain()
+    clock.now++
+    assertEquals(id, notifyingRepository.restoreTodo(tombstone))
+    val restored = checkNotNull(dao.getById(id))
+    assertEquals(tombstone.copy(deletedAt = null, updatedAt = clock.now), restored.toDomain())
+    assertTrue(restored.dirty)
+    assertEquals(6, mutations)
+    assertEquals(1, generatedIds)
+
+    val legacyId = notifyingRepository.restoreTodo(tombstone.copy(id = 0L, syncId = " "))
+    assertEquals("local-2", dao.getById(legacyId)?.syncId)
+    assertEquals(7, mutations)
   }
 
   private suspend fun idsForToday(): List<Long> =
@@ -218,7 +290,7 @@ class RoomTodoRepositoryTest {
     repository.observeSearchTodos(query).first().map { it.id }
 }
 
-private class TestDateProvider(private val date: LocalDate) : DateProvider {
+internal class TestDateProvider(private val date: LocalDate) : DateProvider {
   var now = 100L
 
   override fun today(): LocalDate = date
@@ -226,12 +298,12 @@ private class TestDateProvider(private val date: LocalDate) : DateProvider {
   override fun nowDateTime(): LocalDateTime = date.atStartOfDay()
 }
 
-private class FakeTodoDao : TodoDao {
+internal class FakeTodoDao : TodoDao {
   private val rows = MutableStateFlow<Map<Long, TodoEntity>>(emptyMap())
   private var nextId = 1L
 
   override fun observeTodayTodos(todayIso: String): Flow<List<TodoEntity>> = rows.map { current ->
-    current.values.filter { it.completedDate == null || it.completedDate == todayIso }
+    current.values.filter { it.deletedAt == null && (it.completedDate == null || it.completedDate == todayIso) }
       .sortedWith(
         compareBy<TodoEntity> { it.completedDate != null }
           .thenByDescending { it.completedDate == null && it.isPinned }
@@ -242,7 +314,7 @@ private class FakeTodoDao : TodoDao {
   }
 
   override fun observeCompletedByDate(dateIso: String): Flow<List<TodoEntity>> = rows.map { current ->
-    current.values.filter { it.completedDate == dateIso }
+    current.values.filter { it.deletedAt == null && it.completedDate == dateIso }
       .sortedWith(compareByDescending<TodoEntity> { it.completedAt ?: it.updatedAt }.thenByDescending { it.id })
   }
 
@@ -250,7 +322,8 @@ private class FakeTodoDao : TodoDao {
     startIso: String,
     endIso: String,
   ): Flow<List<CompletedDateCount>> = rows.map { current ->
-    current.values.mapNotNull { it.completedDate?.takeIf { date -> date in startIso..endIso } }
+    current.values.filter { it.deletedAt == null }
+      .mapNotNull { it.completedDate?.takeIf { date -> date in startIso..endIso } }
       .groupingBy { it }
       .eachCount()
       .map { (date, count) -> CompletedDateCount(date, count) }
@@ -259,7 +332,7 @@ private class FakeTodoDao : TodoDao {
   override fun observeSearchTodos(escapedPattern: String): Flow<List<TodoEntity>> {
     val matcher = likeRegex(escapedPattern)
     return rows.map { current ->
-      current.values.filter { matcher.matches(it.content) }
+      current.values.filter { it.deletedAt == null && matcher.matches(it.content) }
         .sortedWith(
           compareBy<TodoEntity> { it.completedDate != null }
             .thenByDescending { it.completedDate ?: it.createdDate }
@@ -270,11 +343,11 @@ private class FakeTodoDao : TodoDao {
   }
 
   override suspend fun getCompletedInRange(startIso: String, endIso: String): List<TodoEntity> =
-    rows.value.values.filter { it.completedDate?.let { date -> date in startIso..endIso } == true }
+    rows.value.values.filter { it.deletedAt == null && it.completedDate?.let { date -> date in startIso..endIso } == true }
       .sortedWith(compareBy({ it.completedDate }, { it.completedAt ?: it.updatedAt }, { it.id }))
 
   override suspend fun getActivePendingTodos(): List<TodoEntity> =
-    rows.value.values.filter { it.completedDate == null }
+    rows.value.values.filter { it.deletedAt == null && it.completedDate == null }
       .sortedWith(
         compareByDescending<TodoEntity> { it.isPinned }
           .thenByDescending { it.pinnedAt ?: 0L }
@@ -285,7 +358,7 @@ private class FakeTodoDao : TodoDao {
   override suspend fun insert(entity: TodoEntity): Long {
     val id = if (entity.id == 0L) nextId else entity.id
     nextId = maxOf(nextId, id + 1)
-    rows.value = rows.value + (id to entity.copy(id = id))
+    rows.value = rows.value.filterValues { it.syncId != entity.syncId } + (id to entity.copy(id = id))
     return id
   }
 
@@ -297,10 +370,30 @@ private class FakeTodoDao : TodoDao {
     return 1
   }
 
-  override suspend fun deleteById(id: Long): Int {
-    if (id !in rows.value) return 0
-    rows.value = rows.value - id
-    return 1
+  override suspend fun softDeleteById(id: Long, deletedAt: Long, updatedAt: Long): Int {
+    val entity = getById(id) ?: return 0
+    if (entity.deletedAt != null) return 0
+    return update(entity.copy(deletedAt = deletedAt, updatedAt = updatedAt, dirty = true))
+  }
+
+  override suspend fun getDirtyTodos(): List<TodoEntity> =
+    rows.value.values.filter { it.dirty }.sortedWith(compareBy({ it.updatedAt }, { it.id }))
+
+  override fun observePendingSyncCount(): Flow<Int> = rows.map { current -> current.values.count { it.dirty } }
+
+  override suspend fun getBySyncId(syncId: String): TodoEntity? =
+    rows.value.values.firstOrNull { it.syncId == syncId }
+
+  override suspend fun markSyncedIfUnchanged(syncId: String, pushedUpdatedAt: Long): Int {
+    val entity = getBySyncId(syncId) ?: return 0
+    if (entity.updatedAt > pushedUpdatedAt) return 0
+    return update(entity.copy(dirty = false))
+  }
+
+  override suspend fun markAllActiveAsDirty(): Int {
+    val active = rows.value.values.filter { it.deletedAt == null }
+    rows.value = rows.value + active.associate { it.id to it.copy(dirty = true) }
+    return active.size
   }
 
   private fun likeRegex(pattern: String): Regex {

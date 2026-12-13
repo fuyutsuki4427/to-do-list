@@ -9,6 +9,7 @@ import com.fuyutsuki.todolist.domain.model.TodoItem
 import com.fuyutsuki.todolist.domain.repository.TodoRepository
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.map
 class RoomTodoRepository(
   private val dao: TodoDao,
   private val dateProvider: DateProvider = SystemDateProvider,
+  private val onLocalMutation: () -> Unit = {},
+  private val syncIdGenerator: () -> String = { UUID.randomUUID().toString() },
 ) : TodoRepository {
   override fun observeTodayTodos(today: LocalDate): Flow<List<TodoItem>> =
     dao.observeTodayTodos(today.toString()).map { rows -> rows.map(TodoEntity::toDomain) }
@@ -55,29 +58,37 @@ class RoomTodoRepository(
     if (trimmed.isEmpty()) return -1L
 
     val now = dateProvider.nowMillis()
-    return dao.insert(
-      TodoEntity(content = trimmed, createdDate = today.toString(), createdAt = now, updatedAt = now),
+    val id = dao.insert(
+      TodoEntity(
+        content = trimmed,
+        createdDate = today.toString(),
+        createdAt = now,
+        updatedAt = now,
+        syncId = syncIdGenerator(),
+      ),
     )
+    onLocalMutation()
+    return id
   }
 
   override suspend fun updateContent(id: Long, content: String): Boolean {
     val trimmed = content.trim()
     if (trimmed.isEmpty()) return false
 
-    return dao.updateById(id) { entity ->
-      entity.copy(content = trimmed, updatedAt = dateProvider.nowMillis())
+    return updateActiveTodo(id) { entity ->
+      entity.copy(content = trimmed, updatedAt = dateProvider.nowMillis(), dirty = true)
     }
   }
 
-  override suspend fun togglePin(id: Long): Boolean = dao.updateById(id) { entity ->
-    if (entity.completedDate != null) return@updateById null
+  override suspend fun togglePin(id: Long): Boolean = updateActiveTodo(id) { entity ->
+    if (entity.completedDate != null) return@updateActiveTodo null
 
     val now = dateProvider.nowMillis()
     val isPinned = !entity.isPinned
-    entity.copy(isPinned = isPinned, pinnedAt = if (isPinned) now else null, updatedAt = now)
+    entity.copy(isPinned = isPinned, pinnedAt = if (isPinned) now else null, updatedAt = now, dirty = true)
   }
 
-  override suspend fun toggleComplete(id: Long, today: LocalDate): Boolean = dao.updateById(id) { entity ->
+  override suspend fun toggleComplete(id: Long, today: LocalDate): Boolean = updateActiveTodo(id) { entity ->
     val now = dateProvider.nowMillis()
     if (entity.completedDate == null) {
       entity.copy(
@@ -86,13 +97,35 @@ class RoomTodoRepository(
         isPinned = false,
         pinnedAt = null,
         updatedAt = now,
+        dirty = true,
       )
     } else {
-      entity.copy(completedDate = null, completedAt = null, updatedAt = now)
+      entity.copy(completedDate = null, completedAt = null, updatedAt = now, dirty = true)
     }
   }
 
-  override suspend fun deleteTodo(id: Long): Boolean = dao.deleteById(id) > 0
+  override suspend fun deleteTodo(id: Long): Boolean {
+    val now = dateProvider.nowMillis()
+    val deleted = dao.softDeleteById(id, now, now) > 0
+    if (deleted) onLocalMutation()
+    return deleted
+  }
 
-  override suspend fun restoreTodo(item: TodoItem): Long = dao.insert(item.toEntity())
+  override suspend fun restoreTodo(item: TodoItem): Long {
+    val restored = item.copy(deletedAt = null, updatedAt = dateProvider.nowMillis())
+    val id = dao.insert(restored.toEntity(syncIdGenerator, dirty = true))
+    onLocalMutation()
+    return id
+  }
+
+  private suspend fun updateActiveTodo(
+    id: Long,
+    transform: (TodoEntity) -> TodoEntity?,
+  ): Boolean {
+    val updated = dao.updateById(id) { entity ->
+      if (entity.deletedAt == null) transform(entity) else null
+    }
+    if (updated) onLocalMutation()
+    return updated
+  }
 }

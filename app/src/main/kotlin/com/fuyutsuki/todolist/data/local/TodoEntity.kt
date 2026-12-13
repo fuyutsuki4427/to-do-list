@@ -6,10 +6,18 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.fuyutsuki.todolist.domain.model.TodoItem
 import java.time.LocalDate
+import java.util.UUID
 
 @Entity(
   tableName = "todos",
-  indices = [Index("completed_date"), Index("created_date"), Index("is_pinned")],
+  indices = [
+    Index("completed_date"),
+    Index("created_date"),
+    Index("is_pinned"),
+    Index(value = ["sync_id"], unique = true),
+    Index("deleted_at"),
+    Index("dirty"),
+  ],
 )
 data class TodoEntity(
   @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -21,6 +29,9 @@ data class TodoEntity(
   @ColumnInfo(name = "completed_at") val completedAt: Long? = null,
   @ColumnInfo(name = "created_at") val createdAt: Long,
   @ColumnInfo(name = "updated_at") val updatedAt: Long,
+  @ColumnInfo(name = "sync_id", defaultValue = "''") val syncId: String,
+  @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
+  @ColumnInfo(name = "dirty", defaultValue = "1") val dirty: Boolean = true,
 ) {
   fun toDomain(): TodoItem = TodoItem(
     id = id,
@@ -32,10 +43,15 @@ data class TodoEntity(
     completedAt = completedAt,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    syncId = syncId,
+    deletedAt = deletedAt,
   )
 }
 
-fun TodoItem.toEntity(): TodoEntity = TodoEntity(
+fun TodoItem.toEntity(
+  syncIdGenerator: () -> String = { UUID.randomUUID().toString() },
+  dirty: Boolean = true,
+): TodoEntity = TodoEntity(
   id = id,
   content = content,
   createdDate = createdDate.toString(),
@@ -45,4 +61,7 @@ fun TodoItem.toEntity(): TodoEntity = TodoEntity(
   completedAt = completedAt,
   createdAt = createdAt,
   updatedAt = updatedAt,
+  syncId = syncId.ifBlank { syncIdGenerator() },
+  deletedAt = deletedAt,
+  dirty = dirty,
 )

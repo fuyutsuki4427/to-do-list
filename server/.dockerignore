@@ -1,0 +1,14 @@
+*
+!go.mod
+!go.sum
+!cmd/
+!cmd/server/
+!cmd/server/main.go
+!internal/
+!internal/api/
+!internal/api/handler.go
+!internal/api/ratelimit.go
+!internal/config/
+!internal/config/config.go
+!internal/store/
+!internal/store/sqlite.go

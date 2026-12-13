@@ -208,3 +208,41 @@ fun TrashIcon(
     drawPath(path, color = color, style = Stroke(width = stroke, join = StrokeJoin.Round, cap = StrokeCap.Round))
   }
 }
+
+@Composable
+fun SyncIcon(
+  color: Color,
+  modifier: Modifier = Modifier,
+  size: Dp = 18.dp,
+) {
+  Canvas(modifier = modifier.size(size)) {
+    val stroke = 1.45.dp.toPx()
+    val w = this.size.width
+    val h = this.size.height
+    val inset = stroke * 1.4f
+    val rect = Size(w - inset * 2, h - inset * 2)
+    drawArc(
+      color = color,
+      startAngle = -145f,
+      sweepAngle = 125f,
+      useCenter = false,
+      topLeft = Offset(inset, inset),
+      size = rect,
+      style = Stroke(width = stroke, cap = StrokeCap.Round),
+    )
+    drawArc(
+      color = color,
+      startAngle = 35f,
+      sweepAngle = 125f,
+      useCenter = false,
+      topLeft = Offset(inset, inset),
+      size = rect,
+      style = Stroke(width = stroke, cap = StrokeCap.Round),
+    )
+    // Minimalist directional ticks on both arcs
+    drawLine(color, Offset(w * 0.72f, h * 0.20f), Offset(w * 0.85f, h * 0.34f), stroke, StrokeCap.Round)
+    drawLine(color, Offset(w * 0.85f, h * 0.34f), Offset(w * 0.68f, h * 0.36f), stroke, StrokeCap.Round)
+    drawLine(color, Offset(w * 0.28f, h * 0.80f), Offset(w * 0.15f, h * 0.66f), stroke, StrokeCap.Round)
+    drawLine(color, Offset(w * 0.15f, h * 0.66f), Offset(w * 0.32f, h * 0.64f), stroke, StrokeCap.Round)
+  }
+}
