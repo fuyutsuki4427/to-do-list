@@ -13,3 +13,20 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Anti-leakage guardrails: never commit server configs, secrets, keys, or runtime DBs
+secrets.properties
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+deploy.local.*
+server/.env
+server/.env.*
+!server/.env.example
+server/data/
+server/bin/
+*.db
+*.db-wal
+*.db-shm

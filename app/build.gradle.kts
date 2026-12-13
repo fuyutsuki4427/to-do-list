@@ -72,12 +72,17 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   ksp(libs.androidx.room.compiler)
 
+  // Networking & Serialization (Account Sync)
+  implementation(libs.okhttp)
+  implementation(libs.kotlinx.serialization.json)
+
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
 
-  // Local tests: jUnit, coroutines
+  // Local tests: jUnit, coroutines, MockWebServer
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.okhttp.mockwebserver)
 
   // Instrumented tests
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
