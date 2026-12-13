@@ -1,5 +1,6 @@
 package com.fuyutsuki.todolist.ui.today
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -103,6 +104,11 @@ fun TodayScreen(
   var isComposing by rememberSaveable { mutableStateOf(false) }
   var draftText by rememberSaveable { mutableStateOf("") }
   var editingItem by remember { mutableStateOf<TodoItem?>(null) }
+
+  BackHandler(enabled = isComposing) {
+    draftText = ""
+    isComposing = false
+  }
 
   Box(
     modifier = modifier
@@ -244,8 +250,8 @@ fun TodayScreen(
           draftText = ""
           isComposing = false
         },
-        onSubmit = {
-          val trimmed = draftText.trim()
+        onSubmit = { submitted ->
+          val trimmed = submitted.trim()
           if (trimmed.isNotEmpty()) {
             onAddTodo(trimmed)
             draftText = ""
@@ -550,7 +556,7 @@ private fun TodoComposerBar(
   onTextChange: (String) -> Unit,
   onExpand: () -> Unit,
   onCollapse: () -> Unit,
-  onSubmit: () -> Unit,
+  onSubmit: (String) -> Unit,
 ) {
   val colors = LiubaiThemeTokens.colors
   val focusRequester = remember { FocusRequester() }
@@ -638,17 +644,28 @@ private fun TodoComposerBar(
           }
           BasicTextField(
             value = text,
-            onValueChange = onTextChange,
+            onValueChange = { incoming ->
+              if (incoming.contains('\n')) {
+                val cleaned = incoming.replace("\r", "").replace("\n", "")
+                if (cleaned.trim().isNotEmpty()) {
+                  onSubmit(cleaned)
+                } else {
+                  onTextChange(cleaned)
+                }
+              } else {
+                onTextChange(incoming)
+              }
+            },
             modifier = Modifier
               .fillMaxWidth()
               .focusRequester(focusRequester),
             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.inkPrimary),
             cursorBrush = SolidColor(colors.inkPrimary),
-            maxLines = 3,
+            singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(
               onDone = {
-                if (canSubmit) onSubmit() else onCollapse()
+                if (canSubmit) onSubmit(text) else onCollapse()
               },
             ),
           )
@@ -673,7 +690,7 @@ private fun TodoComposerBar(
             .size(34.dp)
             .clip(CircleShape)
             .background(submitBg)
-            .clickable(enabled = canSubmit, onClick = onSubmit),
+            .clickable(enabled = canSubmit) { onSubmit(text) },
           contentAlignment = Alignment.Center,
         ) {
           ArrowUpIcon(color = submitInk, size = 15.dp)
@@ -765,7 +782,16 @@ private fun EditTodoSheet(
       Spacer(modifier = Modifier.height(14.dp))
       BasicTextField(
         value = fieldValue,
-        onValueChange = { fieldValue = it },
+        onValueChange = { incoming ->
+          if (incoming.text.contains('\n')) {
+            val cleaned = incoming.text.replace("\r", "").replace("\n", "")
+            if (cleaned.trim().isNotEmpty()) {
+              onSave(cleaned)
+            }
+          } else {
+            fieldValue = incoming
+          }
+        },
         modifier = Modifier
           .fillMaxWidth()
           .clip(RoundedCornerShape(12.dp))
@@ -775,7 +801,7 @@ private fun EditTodoSheet(
           .focusRequester(focusRequester),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.inkPrimary),
         cursorBrush = SolidColor(colors.inkPrimary),
-        maxLines = 4,
+        singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(
           onDone = { if (canSave) onSave(fieldValue.text) },
