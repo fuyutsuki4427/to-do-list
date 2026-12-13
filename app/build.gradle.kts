@@ -75,11 +75,6 @@ dependencies {
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
 
-  // Navigation
-  implementation(libs.androidx.navigation3.ui)
-  implementation(libs.androidx.navigation3.runtime)
-  implementation(libs.androidx.lifecycle.viewmodel.navigation3)
-
   // Local tests: jUnit, coroutines
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

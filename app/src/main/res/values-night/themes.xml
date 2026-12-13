@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Liubai" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/liubai_splash_bg</item>
+    </style>
+    <color name="liubai_splash_bg">#0F0F10</color>
+</resources>
